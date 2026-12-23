@@ -58,11 +58,11 @@ Close the Tk test window before launching the app. Source mode uses storage/ bes
 
 When filing a bug, include your Windows version, the steps to reproduce, and what you expected. Use sample captures and redact private links or notes. Small fixes and focused regression tests are welcome.
 
-## License and credit
+## License
 
-Original concept by Haseeb Akbar. The application code is distributed under the [MIT License](LICENSE). Retain its copyright and permission notice when redistributing the code. If you build on Quick Capture, a link back is appreciated.
+Original application code and documentation are available under the [MIT No Attribution License (MIT-0)](LICENSE). Anyone may use, copy, modify, distribute, or sell the original code without asking permission or providing attribution. Created by Haseeb Akbar.
 
-Bundled fonts retain their own licenses; see the notices in [assets/fonts](assets/fonts).
+Bundled fonts remain under their own licenses; see [assets/fonts](assets/fonts).
 
 ### Rebuild the executable (developers only)
 
