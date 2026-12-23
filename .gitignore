@@ -8,3 +8,4 @@ __pycache__/
 *.writing-studio.json
 /tests/quick-capture-tests-*/
 /tests/quick-capture-entry-*/
+/.build-venv/
