@@ -1,6 +1,12 @@
 # Quick Capture
 
-**An offline inbox for the notes and links you want to come back to.** Save an idea, a reference, or a reminder without switching to a browser tab or signing in. Everything stays in a local JSON file on your computer.
+**[Download Windows x64 .exe](https://github.com/itsHaseebAkbar/quick-capture/releases/latest/download/Quick-Capture.exe)** · [Release notes and checksums](https://github.com/itsHaseebAkbar/quick-capture/releases)
+
+**A private Windows inbox for the notes and links you want to come back to.** Save an idea, a reference, or a reminder without switching to a browser tab or signing in. Everything stays in a local JSON file on your computer.
+
+## Download for Windows
+
+Get **Quick-Capture.exe** from the [GitHub Releases page](https://github.com/itsHaseebAkbar/quick-capture/releases). Download the Windows x64 executable into a folder you can write to and double-click it. The packaged app contains the Python runtime and Tk; consumers do not need Python, VS Code, or a build step.
 
 ## What you can do
 
@@ -11,45 +17,60 @@
 
 Quick Capture does not fetch webpage content, monitor your clipboard, or sync between devices. Sharing a workspace is optional and local.
 
-## Quick start on Windows
-
-1. Clone this repository or download its source and extract it.
-2. Install **Python 3.13 for Windows**, including Tcl/Tk and the Python launcher, if you do not already have it. This repository does not include a Python runtime.
-3. From PowerShell in the project folder, verify your Python installation and run the app:
-
-~~~powershell
-py -3.13 -m tkinter
-py -3.13 -B app.pyw
-~~~
-
-Close the small Tk test window before running the second command. You can also double-click **Quick Capture.cmd** after installing Python. No `pip install` step is needed.
-
 Try a sample capture: title **Read the field notes**, link **https://example.org/**, note **Check the methods section on page 4.**
 
 ## Storage and backups
 
-By default, the app writes to `storage/writing-studio/captures.json` beside the application. For a manual backup, close Quick Capture and other apps using the same workspace, then copy that file to a private backup folder. Local storage and the optional portable runtime are excluded from Git. No existing workspace is loaded or copied automatically.
+The Windows executable stores data in **Quick Capture Data** beside the executable if the location is writable, or in **%LOCALAPPDATA%\Quick Capture** otherwise. Within that workspace parent, your captures are stored in writing-studio/captures.json, supporting the same optional shared-workspace format as Writing Studio.
 
-### Use alongside the other desktop apps
+For a manual backup, close Quick Capture and other apps using the same workspace, then copy that JSON file to a private location. Keep your data folder when replacing the executable. No existing workspace is loaded or copied automatically. Private data and local build artifacts are excluded from Git.
 
-Launch Quick Capture, Writing Studio, and Research Desk with the same **explicit workspace parent folder**, not the `writing-studio` child folder. For example:
+### Optional shared workspace
+
+To use the same captures in Writing Studio or Research Desk, launch each application with the same explicit workspace parent path. For example, in PowerShell:
 
 ~~~powershell
-py -3.13 -B app.pyw --workspace 'C:\Path\To\SharedWorkspace'
+& '.\Quick-Capture.exe' --workspace 'C:\Path\To\SharedWorkspace'
 ~~~
 
-Quick Capture will use `<workspace>/writing-studio/captures.json`, which can be included in a Writing Studio workspace backup. Leave off the flag to keep each project’s default storage separate.
+Do not pass the writing-studio child; the apps add that part of the path themselves.
 
-## Tests and issues
+If you previously ran the source version and want to preserve its data, use the original project's storage folder as the explicit workspace parent. The executable will not move it.
+
+## Development and tests
+
+The clean source structure is:
+
+- app.pyw — the direct Windows application entry point.
+- quick_capture/ — capture interface, records, durable persistence, and native widgets.
+- assets/ — the application icon and licensed fonts.
+- tests/ — automated native and isolated workspace checks.
+
+Developers can build or modify the app using Python 3.13 x64 for Windows with Tcl/Tk installed. This is not needed for consumers of the executable.
 
 ~~~powershell
+py -3.13 -m tkinter
+py -3.13 -B app.pyw
 py -3.13 -B -m unittest discover -s tests -v
 ~~~
 
-The tests use temporary sample data inside the project. The desktop smoke test needs a Windows session with Tk available. When filing a bug, include your Windows and Python versions, the steps to reproduce, and what you expected. Use sample captures and redact private links or notes. Small fixes and focused regression tests are welcome.
+Close the Tk test window before launching the app. Source mode uses storage/ beside app.pyw by default. Tests use synthetic temporary data inside the project and need a Windows desktop session with Tk available.
+
+When filing a bug, include your Windows version, the steps to reproduce, and what you expected. Use sample captures and redact private links or notes. Small fixes and focused regression tests are welcome.
 
 ## License and credit
 
 Original concept by Haseeb Akbar. The application code is distributed under the [MIT License](LICENSE). Retain its copyright and permission notice when redistributing the code. If you build on Quick Capture, a link back is appreciated.
 
 Bundled fonts retain their own licenses; see the notices in [assets/fonts](assets/fonts).
+
+### Rebuild the executable (developers only)
+
+Use a dedicated Windows x64 Python 3.13 environment with Tk. Run:
+
+```powershell
+py -3.13 -m pip install --require-hashes --only-binary=:all: -r requirements-build.txt
+py -3.13 -B build_windows.py
+```
+
+The build produces `dist/Quick-Capture.exe`, a SHA-256 file and third-party notices. The tag-triggered release workflow tests the source and the exact executable before publishing. The executable is unsigned; check the publisher, release checksum and your security software before opening.

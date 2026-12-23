@@ -7,6 +7,8 @@ import re
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from .persistence import JOURNAL, atomic_write, encode, now
+
 CAPTURES = 'captures.json'
 _LOCK = '.capture-lock'
 _CAPTURE_ID = re.compile(r'[A-Za-z0-9_-]{1,90}\Z')
@@ -106,8 +108,6 @@ def capture_lock(root):
 
 
 def _mutate_captures(root, change):
-    from apps.writing.store import JOURNAL, atomic_write, encode
-
     with capture_lock(root):
         try:
             pending = json.loads(_local_path(root, JOURNAL).read_text(encoding='utf-8'))
@@ -132,8 +132,6 @@ def _find_capture(rows, capture_id):
 
 
 def add_capture(root, title, url='', notes=''):
-    from apps.writing.store import now
-
     title, url, notes = _content(title, url, notes)
     row = dict(id=str(uuid4()), title=title, url=url, notes=notes, createdAt=now())
 

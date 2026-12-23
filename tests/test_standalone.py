@@ -1,13 +1,13 @@
-"""Exercise the standalone entry point without touching a live workspace."""
+"""Exercise the standalone entry without touching a live workspace."""
 import importlib.machinery
 import importlib.util
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from apps.capture.store import load_captures
-
+from quick_capture.records import load_captures
 
 ENTRY = Path(__file__).resolve().parents[1] / 'app.pyw'
 
@@ -21,63 +21,36 @@ def load_entry():
 
 
 class StandaloneCaptureTests(unittest.TestCase):
-    def test_direct_entry_saves_edits_and_restores_a_capture(self):
+    def test_direct_entry_smoke_saves_edits_and_restores(self):
         module = load_entry()
-        build = module.build_window
-        errors = []
-        visits = []
-
         with TemporaryDirectory(prefix='quick-capture-entry-', dir=ENTRY.parent / 'tests') as tmp:
-            workspace = Path(tmp).resolve() / 'shared workspace'
-            storage = workspace / 'writing-studio'
+            workspace = Path(tmp).resolve() / 'test workspace'
+            self.assertEqual(module.main(['--smoke-test', '--workspace', str(workspace)]), 0)
+            self.assertEqual(json.loads((workspace / 'smoke-result.json').read_text('utf-8'))['status'], 'passed')
+            row, = load_captures(workspace / 'writing-studio')
+            self.assertEqual(row['title'], 'Edited test')
+            self.assertFalse(row.get('deleted'))
 
-            def launch(root, actual_workspace):
-                view = build(root, actual_workspace)
+    def test_smoke_refuses_existing_nonempty_workspace(self):
+        module = load_entry()
+        with TemporaryDirectory(prefix='quick-capture-entry-', dir=ENTRY.parent / 'tests') as tmp:
+            workspace = Path(tmp).resolve()
+            marker = workspace / 'existing.txt'
+            marker.write_text('Keep', encoding='utf-8')
+            self.assertEqual(module.main(['--smoke-test', '--workspace', str(workspace)]), 2)
+            self.assertEqual(marker.read_text('utf-8'), 'Keep')
+            self.assertEqual(list(workspace.iterdir()), [marker])
+            self.assertEqual(module.main(['--smoke-test']), 2)
 
-                def exercise():
-                    try:
-                        self.assertEqual(root.title(), 'Quick Capture')
-                        self.assertTrue(view.winfo_ismapped())
-                        self.assertEqual(actual_workspace, workspace)
-                        self.assertEqual(view.library, storage)
-                        self.assertFalse(storage.exists())
-
-                        view._put_values(('Test capture', 'https://example.org/', 'First note'))
-                        view.save_button.invoke()
-                        initial, = load_captures(storage)
-                        self.assertEqual(initial['title'], 'Test capture')
-
-                        view.listing.selection_set(initial['id'])
-                        view.begin_edit()
-                        view._put_values(('Updated capture', '', 'Edited note'))
-                        view.save_button.invoke()
-                        view.listing.selection_set(initial['id'])
-                        with patch('apps.capture.app.messagebox.askyesno', return_value=True):
-                            view.trash_item()
-                        self.assertTrue(load_captures(storage)[0]['deleted'])
-
-                        view.toggle_trash()
-                        view.listing.selection_set(initial['id'])
-                        view.restore_item()
-                        row, = load_captures(storage)
-                        self.assertFalse(row.get('deleted', False))
-                        self.assertEqual(row['title'], 'Updated capture')
-                        self.assertEqual(row['notes'], 'Edited note')
-                        visits.append(True)
-                    except BaseException as exc:
-                        errors.append(exc)
-                    finally:
-                        command = root.protocol('WM_DELETE_WINDOW')
-                        root.tk.call(command)
-
-                root.after(60, exercise)
-                return view
-
-            with patch.object(module, 'build_window', side_effect=launch):
-                self.assertEqual(module.main(['--workspace', str(workspace)]), 0)
-            if errors:
-                raise errors[0]
-            self.assertEqual(visits, [True])
+    def test_frozen_defaults_are_app_specific_and_outside_bundle(self):
+        module = load_entry()
+        with TemporaryDirectory(prefix='quick-capture-entry-', dir=ENTRY.parent / 'tests') as tmp:
+            directory = Path(tmp).resolve()
+            exe = directory / 'Quick Capture.exe'
+            with patch.object(module.sys, 'frozen', True, create=True), patch.object(module.sys, 'executable', str(exe)):
+                self.assertEqual(module.default_workspace(), directory / 'Quick Capture Data')
+                with patch.object(module.tempfile, 'NamedTemporaryFile', side_effect=PermissionError), patch.dict(module.os.environ, LOCALAPPDATA=str(directory / 'LocalAppData')):
+                    self.assertEqual(module.default_workspace(), directory / 'LocalAppData' / 'Quick Capture')
 
 
 if __name__ == '__main__':

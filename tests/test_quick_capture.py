@@ -1,195 +1,102 @@
-"""Quick Capture round trips using disposable local fixtures only."""
+"""Quick Capture's standalone persistence and shared-workspace protocol."""
 import json
-from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from apps.capture.store import (
-    add_capture, attach_capture, load_captures, set_capture_deleted, update_capture,
+from quick_capture.persistence import JOURNAL, atomic_write, encode
+from quick_capture.records import (
+    CAPTURES, add_capture, attach_capture, load_captures, set_capture_deleted,
+    update_capture, validate_captures,
 )
-from apps.writing.store import Store, draft, encode, new_workspace, record, snapshot, validate
 
 
 class QuickCaptureTests(unittest.TestCase):
     def setUp(self):
         tests = Path(__file__).resolve().parent
-        parent = self.enterContext(TemporaryDirectory(prefix='hos-capture-tests-', dir=tests))
+        parent = self.enterContext(TemporaryDirectory(prefix='quick-capture-tests-', dir=tests))
         self.parent = Path(parent).resolve()
-        self.enterContext(patch('socket.create_connection', side_effect=AssertionError('Network is disabled')))
-        self.enterContext(patch('socket.getaddrinfo', side_effect=AssertionError('Network is disabled')))
+        self.enterContext(patch('socket.create_connection', side_effect=AssertionError('Network disabled')))
+        self.enterContext(patch('socket.getaddrinfo', side_effect=AssertionError('Network disabled')))
 
-    def example(self):
-        data = new_workspace()
-        season = record('Fixture season')
-        group = record('Fixture series', seasons=[season])
-        doc = draft('Fixture episode', group['id'], season['id'], 'Preserve this narration.')
-        doc['notes'] = 'Preserve these production notes.'
-        doc['sources'] = [{'id': 'existing-source', 'title': 'Existing source',
-                           'url': 'https://example.org/reference', 'notes': 'Keep this.'}]
-        snapshot(doc, 'Original')
-        data['series'].append(group)
-        data['documents'].append(doc)
-        return data
+    def test_existing_workspace_backup_records_round_trip(self):
+        origin = self.parent / 'original'
+        original = add_capture(origin, 'Field notes', 'https://example.org/', 'Methods')
+        document = {'id': 'synthetic-episode', 'body': 'Unaffected narration',
+                    'notes': 'Unaffected notes', 'sources': [], 'versions': []}
+        self.assertTrue(attach_capture(document, original))
+        self.assertFalse(attach_capture(document, original))
+        backup = {'format': 'writing-studio', 'schemaVersion': 1, 'documents': [document],
+                  'captures': load_captures(origin)}
+        # Exercise the same JSON representation a companion app can put in its
+        # workspace backup; restoration consumes the canonical captures list.
+        restored = json.loads(encode(backup))
+        destination = self.parent / 'relocated'
+        atomic_write(destination / CAPTURES, encode(validate_captures(restored['captures'])))
+        self.assertEqual(load_captures(destination), [original])
+        self.assertEqual(restored['documents'], [document])
+        self.assertFalse(attach_capture(restored['documents'][0], original))
+        self.assertEqual(json.loads((destination / CAPTURES).read_text('utf-8')), [original])
 
-    def assert_round_trip(self, data, capture, episode):
-        doc, = data['documents']
-        self.assertEqual(doc['id'], episode['id'])
-        self.assertEqual(doc['body'], episode['body'])
-        self.assertEqual(doc['notes'], episode['notes'])
-        self.assertEqual(doc['versions'], episode['versions'])
-        self.assertEqual(doc['sources'], episode['sources'])
-        linked, = [source for source in doc['sources'] if source.get('captureId') == capture['id']]
-        self.assertEqual(linked['title'], capture['title'])
-        self.assertEqual(linked['url'], capture['url'])
-        self.assertEqual(linked['notes'], capture['notes'])
-
-    def test_link_survives_restart_and_relocated_backup_restore(self):
-        # The original directory ceases to exist before the restore starts.
-        with TemporaryDirectory(dir=self.parent, prefix='original-') as tmp:
-            origin = Path(tmp).resolve()
-            self.assertTrue(origin.is_relative_to(self.parent))
-            with closing(Store(origin)) as original:
-                original.load()
-                original.save(self.example())
-            capture = add_capture(origin, 'Field notes', 'https://example.com/', 'Read this later.')
-            self.assertEqual(load_captures(origin), [capture])
-            with closing(Store(origin)) as editing:
-                data = editing.load()
-                doc, = data['documents']
-                self.assertTrue(attach_capture(doc, capture))
-                self.assertFalse(attach_capture(doc, capture))
-                self.assertEqual(len(doc['sources']), 2)
-                editing.save(data)
-            with closing(Store(origin)) as reopened:
-                data = reopened.load()
-                self.assertEqual(load_captures(origin), [capture])
-                self.assert_round_trip(data, capture, doc)
-                backup = self.parent / 'export.writing-studio.json'
-                backup.write_text(encode(data), encoding='utf-8')
-        self.assertFalse(origin.exists())
-
-        restored_root = self.parent / 'relocated'
-        imported = validate(json.loads(backup.read_text(encoding='utf-8')))
-        with closing(Store(restored_root)) as restored:
-            self.assertEqual(restored.load()['documents'], [])
-            restored.import_backup(imported)
-        with closing(Store(restored_root)) as reopened:
-            data = reopened.load()
-            self.assertEqual(load_captures(restored_root), [capture])
-            self.assert_round_trip(data, capture, doc)
-            self.assertFalse(attach_capture(data['documents'][0], capture))
-            self.assertEqual(data['series'], imported['series'])
-
-    def test_legacy_backup_restores_without_capture_field(self):
-        data = self.example()
-        data.pop('captures', None)
-        imported = validate(json.loads(encode(data)))
-        root = self.parent / 'legacy'
-        with closing(Store(root)) as restored:
-            restored.load()
-            restored.import_backup(imported)
-        with closing(Store(root)) as reopened:
-            data = reopened.load()
-            self.assertEqual(data['documents'], imported['documents'])
-            self.assertEqual(data['series'], imported['series'])
-            self.assertEqual(load_captures(root), [])
-
-    def test_note_without_link_is_valid_and_can_be_attached(self):
-        root = self.parent / 'notes-only'
-        with closing(Store(root)) as store:
-            store.load()
-            store.save(self.example())
-        note = add_capture(root, 'Idea to develop', notes='A short local-only idea.')
-        self.assertEqual(note['url'], '')
-        self.assertEqual(load_captures(root), [note])
-        with closing(Store(root)) as store:
-            data = store.load()
-            doc, = data['documents']
-            self.assertTrue(attach_capture(doc, note))
-            store.save(data)
-        with closing(Store(root)) as reopened:
-            self.assert_round_trip(reopened.load(), note, doc)
-
-
-    def test_edit_and_trash_preserve_the_episode_reference_snapshot(self):
-        root = self.parent / 'edit-and-trash'
-        with closing(Store(root)) as store:
-            store.load()
-            store.save(self.example())
-        original = add_capture(root, 'Original title', 'https://example.com/', 'Original note')
-        ident = original['id']
-        with closing(Store(root)) as store:
-            data = store.load()
-            doc, = data['documents']
-            self.assertTrue(attach_capture(doc, original))
-            store.save(data)
-
-        update_capture(root, ident, 'Edited title', 'https://example.org/', 'Edited note')
-        edited, = load_captures(root)
-        self.assertEqual(edited['id'], ident)
+    def test_edit_and_trash_preserve_reference_snapshot(self):
+        root = self.parent / 'workspace'
+        original = add_capture(root, 'Original title', 'https://example.org/', 'Original note')
+        document = {'sources': []}
+        self.assertTrue(attach_capture(document, original))
+        snapshot = json.loads(encode(document))
+        edited = update_capture(root, original['id'], 'Edited title', '', 'Edited note')
+        self.assertEqual(edited['id'], original['id'])
         self.assertEqual(edited['createdAt'], original['createdAt'])
-        self.assertEqual((edited['title'], edited['url'], edited['notes']),
-                         ('Edited title', 'https://example.org/', 'Edited note'))
-        with self.assertRaises(ValueError):
-            update_capture(root, ident, 'Invalid edit', 'not-a-link', 'Do not save')
         self.assertEqual(load_captures(root), [edited])
+        self.assertEqual(document, snapshot)
+        set_capture_deleted(root, original['id'], True)
+        with self.assertRaises(ValueError):
+            attach_capture({'sources': []}, load_captures(root)[0])
+        self.assertTrue(load_captures(root)[0]['deleted'])
+        self.assertEqual(document, snapshot)
+        set_capture_deleted(root, original['id'], False)
+        restored, = load_captures(root)
+        self.assertNotIn('deleted', restored)
+        self.assertEqual(restored, edited)
+        self.assertFalse(attach_capture(document, restored))
 
-        set_capture_deleted(root, ident)
-        with closing(Store(root)) as reopened:
-            data = reopened.load()
-            trashed, = data['captures']
-            self.assertEqual(trashed['id'], ident)
-            self.assertTrue(trashed['deleted'])
-            self.assertEqual(trashed['title'], 'Edited title')
-            self.assert_round_trip(data, original, doc)
+    def test_pending_restore_journal_blocks_writes_and_keeps_existing_records(self):
+        root = self.parent / 'workspace'
+        previous = add_capture(root, 'Original capture', notes='Do not overwrite')
+        journal = {'changes': {CAPTURES: []}}
+        (root / JOURNAL).write_text(encode(journal), encoding='utf-8')
+        with self.assertRaises(OSError):
+            update_capture(root, previous['id'], 'Replacement', notes='Blocked')
+        self.assertEqual(load_captures(root), [previous])
+        self.assertEqual(json.loads((root / JOURNAL).read_text('utf-8')), journal)
 
-        set_capture_deleted(root, ident, False)
-        with closing(Store(root)) as reopened:
-            data = reopened.load()
-            restored, = data['captures']
-            self.assertFalse(restored.get('deleted', False))
-            self.assertEqual(restored['id'], ident)
-            self.assertEqual(restored['title'], 'Edited title')
-            self.assert_round_trip(data, original, doc)
-            self.assertFalse(attach_capture(data['documents'][0], restored))
+    def test_invalid_link_does_not_change_storage(self):
+        root = self.parent / 'workspace'
+        original = add_capture(root, 'Title', notes='Text')
+        before = (root / CAPTURES).read_bytes()
+        with self.assertRaises(ValueError):
+            update_capture(root, original['id'], 'Replacement', 'not-a-link', 'Do not save')
+        self.assertEqual((root / CAPTURES).read_bytes(), before)
+        self.assertEqual(load_captures(root), [original])
 
-    def test_trashed_capture_survives_relocated_backup(self):
-        with TemporaryDirectory(dir=self.parent, prefix='trash-original-') as tmp:
-            origin = Path(tmp).resolve()
-            self.assertTrue(origin.is_relative_to(self.parent))
-            with closing(Store(origin)) as store:
-                store.load()
-                store.save(self.example())
-            original = add_capture(origin, 'Source in Trash', notes='Retain in backup.')
-            ident = original['id']
-            with closing(Store(origin)) as store:
-                data = store.load()
-                doc, = data['documents']
-                self.assertTrue(attach_capture(doc, original))
-                store.save(data)
-            set_capture_deleted(origin, ident)
-            with closing(Store(origin)) as store:
-                encoded = encode(store.load())
-                imported = validate(json.loads(encoded))
-                self.assertTrue(imported['captures'][0]['deleted'])
-        self.assertFalse(origin.exists())
+    def test_existing_unicode_capture_and_soft_delete_roundtrip(self):
+        root = self.parent / 'workspace'
+        existing = {'id': 'existing', 'title': 'Résumé', 'url': '', 'notes': 'Existing note',
+                    'createdAt': '2026-12-23T00:00:00+00:00', 'deleted': True}
+        atomic_write(root / CAPTURES, encode([existing]))
+        self.assertEqual(load_captures(root), [existing])
+        restored = set_capture_deleted(root, existing['id'], False)
+        self.assertNotIn('deleted', restored)
+        self.assertEqual(load_captures(root), [restored])
+        self.assertTrue((root / CAPTURES).read_bytes().endswith(b'\n'))
 
-        relocated = self.parent / 'trash-restored'
-        with closing(Store(relocated)) as store:
-            store.load()
-            store.import_backup(imported)
-        with closing(Store(relocated)) as store:
-            data = store.load()
-            trashed, = data['captures']
-            self.assertEqual(trashed['id'], ident)
-            self.assertTrue(trashed['deleted'])
-            self.assert_round_trip(data, original, doc)
-        set_capture_deleted(relocated, ident, False)
-        recovered, = load_captures(relocated)
-        self.assertFalse(recovered.get('deleted', False))
-        self.assertEqual(recovered['id'], ident)
+    def test_atomic_write_clears_temporary_file(self):
+        root = self.parent / 'workspace'
+        first = add_capture(root, 'First', notes='One')
+        second = add_capture(root, 'Second', notes='Two')
+        self.assertEqual(load_captures(root), [first, second])
+        self.assertFalse(list(root.glob('.capture-*.tmp')))
 
 
 if __name__ == '__main__':

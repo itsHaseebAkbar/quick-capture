@@ -2,16 +2,16 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from hos.shell import AppSpec, button, caption, hover_rows
-from hos.theme import BG, BORDER, BODY, FIELD, INK, INPUT_BORDER, MUTED, SELECT, SURFACE, WARNING
-from .store import add_capture, load_captures, set_capture_deleted, update_capture
+from .widgets import button, caption, hover_rows
+from .theme import BG, BORDER, BODY, FIELD, INK, INPUT_BORDER, MUTED, SELECT, SURFACE, WARNING
+from .records import add_capture, load_captures, set_capture_deleted, update_capture
 
 
 class Capture(tk.Frame):
     def __init__(self, parent, ctx):
         super().__init__(parent, bg=BG)
         self.ctx = ctx
-        self.library = ctx.data.with_name('writing-studio')
+        self.library = ctx.data
         self.items = {}
         self.in_trash = False
         self.edit_id = None
@@ -64,7 +64,7 @@ class Capture(tk.Frame):
         listing = tk.Frame(inbox, bg=SURFACE)
         listing.pack(fill='both', expand=True)
         self.listing = ttk.Treeview(listing, show='tree', selectmode='browse', height=4,
-                                    style='Desk.Treeview', takefocus=True)
+                                    style='Capture.Treeview', takefocus=True)
         self.listing.column('#0', stretch=True, width=160, minwidth=1)
         scroll = ttk.Scrollbar(listing, orient='vertical', command=self.listing.yview)
         self.listing.configure(yscrollcommand=scroll.set)
@@ -329,7 +329,3 @@ class Capture(tk.Frame):
             self.listing.focus_set()
         else:
             self.mode_button.focus_set()
-
-
-APP = AppSpec('quick-capture', 'Quick Capture', 'Save links and notes for later.',
-              'QC', Capture, 'notes')

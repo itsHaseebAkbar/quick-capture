@@ -1,7 +1,10 @@
 /runtime/
 /storage/
+/Quick Capture Data/
+/build/
+/dist/
 __pycache__/
 *.py[cod]
 *.writing-studio.json
-/tests/hos-capture-tests-*/
+/tests/quick-capture-tests-*/
 /tests/quick-capture-entry-*/
