@@ -60,7 +60,7 @@ When filing a bug, include your Windows version, the steps to reproduce, and wha
 
 ## License
 
-Original application code and documentation are available under the [MIT No Attribution License (MIT-0)](LICENSE). Anyone may use, copy, modify, distribute, or sell the original code without asking permission or providing attribution. Created by Haseeb Akbar.
+Original application code and documentation are available under the [MIT License](LICENSE). Anyone may use, copy, modify, distribute, or sell the original code without asking permission, provided the copyright and license notices are retained in copies or substantial portions. Created by Haseeb Akbar.
 
 Bundled fonts remain under their own licenses; see [assets/fonts](assets/fonts).
 
